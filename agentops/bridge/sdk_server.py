@@ -51,8 +51,8 @@ def build_app(home: str | Path):
                    optout=optout, lead_id=lead_id)
 
     @app.tool()
-    def mail_send(digest: str, confirm: bool, approval: dict) -> str:
-        """Send exactly the reviewed draft for a digest. Needs mode full, confirm=true and a matching approval record."""
+    def mail_send(digest: str, confirm: bool, approval: dict | None = None) -> str:
+        """Send exactly the reviewed draft for a digest. Needs mode full, confirm=true and a human approval (gate mode) or a matching approval record."""
         return run("mail_send", digest=digest, confirm=confirm, approval=approval)
 
     app.bridge = bridge  # for tests and embedding

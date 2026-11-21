@@ -21,6 +21,8 @@ It is the generic, open-source form of a design I run in production with a multi
 | Emails that look broken in Outlook: collapsed paragraphs, hard wraps, double sign-offs | A **deterministic HTML builder** plus a **format linter**. The guard rebuilds the HTML and byte-compares, so hand-pasted bodies are rejected |
 | Agents with mail access doing more than they should | A **mode flag** (`read_only` < `drafts` < `full`) re-read on every call, plus a **sender allowlist** |
 | A safety file goes missing and everything quietly passes | **Fail closed.** A missing or malformed DNC list, screening register, allowlist or ledger blocks the send |
+| An agent approves its own action, or a tool changes after approval | **Out-of-band, HMAC-signed approvals**: the agent-facing tools take a digest only. The **MCP gateway** hashes each upstream tool's definition into the digest and refuses if it changes before execution |
+| An MCP server's destructive tool is labelled read-only | **Default deny**: every upstream tool is gated unless the operator lists it as pass-through; upstream hints are not trusted |
 | Nobody knows what actually left the building | A **post-send auditor** re-checks the server's Sent copy (format, DNC, Bcc, attachment hashes, tracking-pixel images), plus append-only journals for every attempt |
 
 ## Architecture
@@ -56,6 +58,21 @@ finder ──add──▶ lead inbox ◀──claim── worker ──draft─�
                                             mailbox (Sent) ──▶ post-send auditor ──▶ alerts
 ```
 
+## Beyond email: gate any agent action
+
+The same pattern works for any side-effecting tool, not only mail.
+
+- **`agentops/gate`**: a generic approval gate. `propose` → human `approve` (signed, out of band) → `consume` exactly once. It also covers expiry, final rejection and an append-only journal.
+- **MCP gateway** (`agentops/adapters/mcp_gateway.py`): put *any* stdio MCP server behind the gate. Pass-through tools run, gated tools return a digest, and `gate_execute(digest)` runs an approved call once. Stdlib only.
+- **LangGraph adapter** (`agentops/adapters/langgraph_gate.py`): propose, then `interrupt()` for human review, then execute, with the resume value bound to the digest shown. Tested against LangGraph 1.2.24.
+- **[THREAT_MODEL.md](THREAT_MODEL.md)**: the assets, trust assumptions, 15 threats each mapped to code and tests, and residual risks stated plainly.
+
+```bash
+python examples/gateway_demo.py          # propose, refuse, approve, rug-pull refused, execute once
+python examples/langgraph_example.py     # needs: pip install langgraph
+python -m agentops.gate.cli --root GATE --key-file KEY list    # the human approver's side
+```
+
 ## What's in the box
 
 ```
@@ -74,19 +91,27 @@ agentops/
     server.py          MCP server (JSON-RPC over stdio): mail_status, mail_create_draft, mail_send
     sdk_server.py      optional: the same bridge served through the official MCP Python SDK
     backend.py         mock mail backend (drafts + Sent folder as .eml)
+  gate/
+    store.py           generic approval gate: propose / approve (HMAC, out of band) / consume once
+    cli.py             the approver's command line (list, show, approve with retyped digest prefix, reject)
+  adapters/
+    mcp_gateway.py     approval-gated proxy in front of any stdio MCP server
+    langgraph_gate.py  LangGraph propose -> interrupt review -> execute nodes
   coord/
     roles.py           finder / worker / system role split
     inbox.py           lead inbox: intake dedup, atomic claims, owner-only status, safe stale release
     channels.py        one sender per channel
     a2a.py             lead status exposed as Agent2Agent (A2A) task states
-demo/run_demo.py       end-to-end walkthrough: happy path plus every refusal
+demo/run_demo.py       end-to-end mail walkthrough: happy path plus every refusal
+examples/              gateway demo, toy upstream MCP server, LangGraph example
+THREAT_MODEL.md        threats, mitigations (code + test for each), residual risks
 docs/INTEGRATIONS.md   what it builds on (MCP, A2A), how it plugs into LangGraph/CrewAI, prior art and the gap
-tests/                 50 unit and integration tests (1 needs the optional MCP SDK and skips without it)
+tests/                 107 unit and integration tests (5 need optional LangGraph or the MCP SDK and skip without them)
 ```
 
 ## Run it
 
-Requires Python 3.10+. No dependencies.
+Requires Python 3.10+. No dependencies. LangGraph and the MCP SDK are optional.
 
 ```bash
 python demo/run_demo.py
@@ -126,6 +151,8 @@ Point any MCP client that speaks stdio at the server:
   "env": { "PYTHONPATH": "/path/to/agent-ops-toolkit", "AGENTOPS_AGENT": "worker-1" } }
 ```
 
+For production, turn on **gate mode**. Add `"approval_gate": {"root": "gate", "key_file": "secret/approver.key"}` to `config.json`, create the key with `python -m agentops.gate.cli --root GATE --key-file KEY init-key`, and keep it unreadable by the agent. `mail_send` then ignores any approval the caller passes and accepts only operator-signed approvals. Without it (legacy mode), the caller passes the approval record, which binds *what* was approved but not *who* approved it.
+
 The bridge home holds `config.json` (mode, allowed senders, channel), `signature.json`, a `policy/` folder and the ledger. If it also holds `channels.json`, only the registered sender for the channel (matched against `AGENTOPS_AGENT`) can call `mail_send`. `agentops/fixtures.py` builds a complete example. To go live, replace `MockMailBackend` with an adapter for your mail client or provider. It needs four methods: `health`, `save_draft`, `load_draft` and `send`.
 
 ### Use the pieces on their own
@@ -147,7 +174,7 @@ There are many open-source email MCP servers. Most send directly, some only writ
 - do-not-contact policy enforced before the send and audited after it;
 - claim-before-work coordination.
 
-It speaks MCP, can run on the official MCP Python SDK, and reports lead status as A2A task states. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the survey, credits and integration recipes.
+It speaks MCP, can gate any existing MCP server through the gateway, plugs into LangGraph's interrupt/resume, can run on the official MCP Python SDK, and reports lead status as A2A task states. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the survey, credits and integration recipes.
 
 ## Where it applies in mining and resources
 

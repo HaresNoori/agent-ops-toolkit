@@ -15,14 +15,15 @@ No third-party code is vendored. If you add an optional dependency, its licence 
 
 ## Plugs into
 
-**LangGraph or LangChain human-in-the-loop.** LangGraph pauses a graph with `interrupt()` and resumes it with a `Command` that carries the human's decision ([docs](https://docs.langchain.com/oss/python/langgraph/human-in-the-loop)). That maps directly onto this flow:
+**Any existing MCP server (implemented: `agentops/adapters/mcp_gateway.py`).** Run the gateway as the MCP server your client connects to, and point its config at the real server's command. Tools listed in `pass_through` are forwarded unchanged. Everything else returns a digest, and an approved digest runs once through `gate_execute`. See `examples/gateway_demo.py`.
 
-1. A node calls `mail_create_draft` and receives `digest` and `preview_text`.
-2. The node calls `interrupt({"digest": digest, "preview": preview_text})`.
-3. The human approves, and you resume with `Command(resume=make_record(digest, approved_by, quote))`.
-4. The next node calls `mail_send(digest, confirm=True, approval=<that record>)`.
+**LangGraph human-in-the-loop (implemented: `agentops/adapters/langgraph_gate.py`).** LangGraph pauses a graph with `interrupt()` and resumes it with a `Command` that carries the human's decision ([docs](https://docs.langchain.com/oss/python/langgraph/human-in-the-loop)). `add_gated_action(builder, gate, executor)` adds three nodes:
 
-LangGraph gives you the pause. This toolkit makes the pause binding: the resumed approval only works for the exact package that was shown.
+1. **propose** computes the digest and stores the proposal, with no side effects.
+2. **review** calls `interrupt({"digest", "package"})`. On resume it requires `{"digest": <same>, "approved", "approved_by", "quote"}` and records the decision.
+3. **execute** consumes the digest once and calls your executor.
+
+LangGraph gives you the pause. The adapter makes the pause binding: the resumed approval only works for the exact action that was shown, and only once. The nodes are kept separate because LangGraph re-runs an interrupted node from the top. The tests run against real LangGraph 1.2.24 (they skip if it isn't installed) and assert that the propose step runs exactly once across the pause. See `examples/langgraph_example.py`.
 
 **CrewAI and other role-based crews.** Map crew roles onto `Role.FINDER`, `Role.WORKER` and `Role.SYSTEM`, and give each crew member an `Agent` identity. Claim-before-work and one sender per channel then hold across crews and across vendors, because they live in files, not in one framework's memory.
 
@@ -46,4 +47,5 @@ What none of those cover, and this toolkit adds:
 2. **A shared sent ledger checked at send time,** so two agents, two drafts or two vendors can't contact the same person.
 3. **Do-not-contact, recipient screening and forbidden-Bcc policy** in reviewable plain files, enforced before the send and re-checked after it.
 4. **A post-send auditor** that checks the server's Sent copy, not the agent's intention.
-5. **Multi-agent coordination primitives** (claim-before-work, one sender per channel, safe stale-claim release) that agent frameworks leave to you.
+5. **A gate for servers you didn't write.** The MCP gateway gates any stdio MCP server per tool. It is default-deny, ignores upstream read-only hints, and refuses to run a tool whose definition changed after approval.
+6. **Multi-agent coordination primitives** (claim-before-work, one sender per channel, safe stale-claim release) that agent frameworks leave to you.

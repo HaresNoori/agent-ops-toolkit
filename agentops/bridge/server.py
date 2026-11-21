@@ -11,7 +11,14 @@ Safety properties, each enforced in code and covered by tests:
   * Allowlist. Only configured sender identities can draft or send.
   * Digest-bound send. The digest is the SHA-256 of the exact package
     (sender, recipients, subject, HTML). A human approves that digest; send
-    needs digest + confirm=true + a matching approval record.
+    needs digest + confirm=true + a matching approval.
+  * Where the approval comes from. In gate mode ("approval_gate" in
+    config.json) the approval is read from an HMAC-signed record that only the
+    operator's CLI can write, and anything the caller passes is ignored. In
+    legacy mode the caller passes the approval record itself, which binds *what*
+    was approved but not *who* approved it: an agent holding the digest could
+    write its own. Use gate mode whenever the agent is not fully trusted
+    (THREAT_MODEL.md, T1).
   * Single use. A digest sends once. A refusal for mode or drift does not
     consume it, so nothing is lost by a refused attempt.
   * Drift check. Before sending, the draft is reloaded from the backend and
@@ -43,6 +50,7 @@ from ..mail.guard import Draft, check
 from ..mail.lint import lint_html
 from ..mail.policy import load_policy
 from ..coord.channels import ChannelRegistry
+from ..gate import ApprovalGate
 from .backend import MockMailBackend
 
 PROTOCOL = "2024-11-05"
@@ -80,6 +88,17 @@ class MailBridge:
     def ledger(self) -> SentLedger:
         return SentLedger(self.config()["ledger"])
 
+    def gate(self) -> ApprovalGate | None:
+        """Gate mode: if config.json has "approval_gate": {"root": ..., "key_file": ...}, approvals come only
+        from the operator's signed gate records and any approval passed by the caller is ignored."""
+        g = json.loads((self.home / "config.json").read_text(encoding="utf-8")).get("approval_gate")
+        if not g:
+            return None
+        key_file = self.home / g["key_file"]
+        if not key_file.exists():
+            raise Refused("approval_gate is configured but its key file is missing (fail closed)")
+        return ApprovalGate(self.home / g["root"], key_file=key_file, ttl_seconds=int(g.get("ttl_seconds", 86400)))
+
     def _need(self, mode: str) -> dict:
         c = self.config()
         if MODES.index(c["mode"]) < MODES.index(mode):
@@ -113,8 +132,12 @@ class MailBridge:
         if g["result"] == "FAIL":
             raise Refused("pre-send guard FAIL: " + "; ".join(g["fails"]))
         details = {"sender": sender, "to": to, "cc": cc, "bcc": bcc, "subject": subject, "html": html}
-        digest = A.package_digest(A.package(sender, to, cc, bcc, subject, html))
+        pkg = A.package(sender, to, cc, bcc, subject, html)
+        digest = A.package_digest(pkg)
+        gate = self.gate()
         draft_id = self.backend.save_draft(details)
+        if gate is not None:
+            gate.propose_package(pkg, meta={"draft_id": draft_id, "tool": "mail_send"})
         pending = {"digest": digest, "draft_id": draft_id, "body_text": body, "optout": optout,
                    "lead_id": a.get("lead_id"), **details}
         (self.state / "pending" / f"{digest}.json").write_text(json.dumps(pending, sort_keys=True), encoding="utf-8")
@@ -137,17 +160,25 @@ class MailBridge:
             raise Refused("sending identity is no longer allowlisted (digest kept)")
         if self.channels is not None:
             self.channels.require_sender(self.agent, c["channel"])
-        A.verify(a.get("approval"), d)
-        live = self.backend.load_draft(p["draft_id"])  # what would actually go out
+        gate = self.gate()
+        if gate is not None:  # the caller's approval is never trusted in gate mode
+            rec = gate.verified_approval(d)
+            approval = A.make_record(d, rec["approved_by"], rec["quote"], rec["approved_at"])
+        else:
+            approval = a.get("approval")
+        A.verify(approval, d)
+        live =self.backend.load_draft(p["draft_id"])  # what would actually go out
         live_digest = A.package_digest(A.package(live["sender"], live["to"], live.get("cc", []), live.get("bcc", []),
                                                  live["subject"], live["html"]))
         if live_digest != d:
             raise Refused("draft changed since review: composed message does not match the approved digest (digest kept)")
         g = check(Draft(p["sender"], p["to"], p["subject"], p["body_text"], live["html"], p["cc"], p["bcc"], p["optout"]),
-                  load_policy(self.home / "policy"), self.ledger(), self.signature(), a.get("approval"))
+                  load_policy(self.home / "policy"), self.ledger(), self.signature(), approval)
         if g["result"] != "PASS":
             raise Refused("send-time guard " + g["result"] + ": " + "; ".join(g["fails"]) + " (digest kept)")
         # consume first: a crash after this point can never cause a second send of the same digest
+        if gate is not None:
+            gate.consume(d)
         pfile.replace(self.state / "used" / f"{d}.json")
         message_id = self.backend.send(p["draft_id"])
         self.ledger().record(to=p["to"], cc=p["cc"], channel=c["channel"], sender=p["sender"],
@@ -165,8 +196,8 @@ class MailBridge:
              {"sender": S, "to": L, "cc": L, "bcc": L, "subject": S, "body_text": S, "optout": {"type": "boolean"}, "lead_id": S},
              ["sender", "to", "subject", "body_text"]),
             ("mail_send", self.mail_send,
-             "Send exactly the reviewed draft for a digest. Needs mode full, confirm=true and a human approval record for that digest.",
-             {"digest": S, "confirm": {"type": "boolean"}, "approval": {"type": "object"}}, ["digest", "confirm", "approval"]),
+             "Send exactly the reviewed draft for a digest. Needs mode full, confirm=true and a human approval for that digest (from the approval gate, or an approval record in legacy mode).",
+             {"digest": S, "confirm": {"type": "boolean"}, "approval": {"type": "object"}}, ["digest", "confirm"]),
         ]
 
     def dispatch(self, msg: dict) -> dict | None:
