@@ -2,7 +2,7 @@
 
 This document covers the toolkit's approval gate (`agentops/gate`), the MCP gateway (`agentops/adapters/mcp_gateway.py`), the LangGraph adapter (`agentops/adapters/langgraph_gate.py`), the MCP mail bridge (`agentops/bridge`) and the coordination layer (`agentops/coord`). It says what the toolkit defends against, how, where in the code, and which test proves it. It also says plainly what it does not defend against.
 
-Version 0.2, November 2026. Corrections are welcome as issues.
+Version 0.3 (draft), November 2026. Corrections are welcome as issues.
 
 ## 1. What is being protected
 
@@ -54,6 +54,9 @@ Each row names the enforcing code and at least one test. Test names are `file::C
 | **T13** | **Approver fatigue: approving without looking** | The CLI makes the approver retype the first 8 characters of the digest from the `show` output. An approval needs a name and the approver's own words | `gate/cli.py: main`; `gate/store.py: approve` | `test_gate::GateCli::test_cli_requires_retyped_digest_prefix`; `test_gate::GateCore::test_approval_needs_name_and_words` |
 | **T14** | **Ambiguous failure after the claim.** The upstream call errors or times out after the digest was consumed | Not retried automatically. The digest stays used, and the failure is journalled (`execution_failed`) for a human to reconcile. This is deliberate: a timeout isn't evidence that nothing happened | `gate/store.py: record_outcome`; `adapters/mcp_gateway.py: _execute`; `adapters/langgraph_gate.py: execute` | `test_langgraph_adapter::AdapterLogic::test_executor_failure_is_journalled_and_digest_stays_used` |
 | **T15** | **Malformed input or state crashes the gateway** (a `NaN` argument, a corrupt pending file, a foreign package in a shared gate root), which takes oversight down with it | Every tool call is wrapped: unexpected errors come back as `isError` results, and the gateway keeps serving. Canonical JSON refuses `NaN` and `Infinity` | `adapters/mcp_gateway.py: McpGateway.call_tool, _execute`; `gate/store.py: canonical_json` | `test_mcp_gateway::Gateway::test_nan_argument_refused_without_crashing`, `::test_corrupt_pending_record_refused_without_crashing`, `::test_foreign_package_in_shared_gate_root_refused` |
+| **T16** | **Mail credentials exposed in transit or at rest** | The IMAP/SMTP backend defaults to TLS. Plaintext is refused unless both hosts are loopback *and* the operator opts in (test servers only). The password is read from a named environment variable at use time; it is never written to config, logs, errors or tool results | `bridge/imap_smtp.py: ImapSmtpBackend.__init__, _password, _imap, _smtp` | `test_imap_smtp::TransportPolicy::test_plaintext_refused_off_loopback`, `::test_plaintext_needs_explicit_opt_in_even_on_loopback`, `::test_tls_is_the_default`, `::test_tls_modes_refuse_a_server_without_tls`; `test_imap_smtp::Backend::test_wrong_password_fails_without_leaking_it`, `::test_missing_password_fails_closed` |
+| **T17** | **Draft edited between the drift check and the send** (a human or another client changes it in the Drafts folder in that window) | `send` receives the draft the bridge just verified and refuses unless the message it fetches to transmit is identical on the checked fields (sender, recipients, subject, HTML). The message transmitted is then rebuilt from those verified fields alone, so headers, attachments or a Message-ID added in a mail client are never sent. A draft id must match exactly one message | `bridge/imap_smtp.py: ImapSmtpBackend.send, _find, _compose`; `bridge/backend.py: MockMailBackend.send`; `bridge/server.py: mail_send` | `test_imap_smtp::Backend::test_edit_between_check_and_send_refused`, `::test_headers_and_parts_added_in_client_are_not_transmitted`, `::test_unknown_or_duplicate_draft_id_refused`; `test_imap_smtp::BridgeOverImap::test_edit_in_mail_client_after_approval_is_refused` |
+| **T18** | **Unknown send outcome invites a duplicate** (the SMTP connection drops during transfer, or only some recipients are accepted) | The backend classifies failures: certainly-not-sent (login failed, envelope refused) versus maybe-sent. On maybe-sent the bridge records the contact in the ledger as `UNCONFIRMED`, so dedup blocks every agent from re-sending, and a human reconciles. Failures after delivery (copy to Sent, draft clean-up) are returned as `warnings` in the send result and the journal, never raised; a draft that cannot be read counts as not sent | `bridge/imap_smtp.py: MailBackendError, send`; `bridge/server.py: mail_send` | `test_imap_smtp::BridgeOverImap::test_unknown_send_outcome_is_recorded_as_contacted`, `::test_failure_before_send_is_not_recorded`, `::test_mailbox_unreachable_at_send_keeps_the_digest`, `::test_tidy_up_warnings_reach_the_caller`; `test_imap_smtp::Backend::test_partial_refusal_is_flagged_as_maybe_sent`, `::test_all_recipients_refused_means_not_sent`, `::test_tidy_up_failure_after_send_is_reported_not_raised`, `::test_unreadable_draft_counts_as_not_sent` |
 
 ## 5. Residual risks
 
@@ -68,11 +71,13 @@ These are known and **not** solved here.
 - **R7. Legacy-mode mail bridge.** Without `approval_gate` configured, `mail_send` trusts the approval record the caller passes (T1). It's kept for simple single-operator setups and the demo, and it is documented as weaker.
 - **R8. Journals are append-only by convention, not cryptographically chained.** Anyone with write access can edit history. Ship the journal to write-once storage if you need tamper evidence.
 - **R10. Legitimate repeats are refused.** An action identical to one already executed can never be proposed again, because that is how the gate stops double sends. A real repeat (the same call tomorrow) must differ in its arguments, for example by carrying a date or a request id.
+- **R11. Test servers are not real servers.** The IMAP/SMTP backend is tested against small loopback servers that implement only what the standard-library clients send. Real servers differ (header search, line endings, folder names, rate limits). Run a supervised send to a mailbox you control before letting an agent use a new provider.
+- **R12. Bcc recipients are not in the sent ledger.** The ledger records To and Cc, so a Bcc'd person can be contacted again by another draft. Avoid Bcc for outreach, or extend the ledger.
 - **R9. Pass-through tools are trusted by configuration.** Listing a tool in `pass_through` is an operator decision. A tool that is really read-only can still leak data to the agent.
 
 ## 6. Out of scope
 
-- Network attackers. Everything here is local stdio, and there is no listening socket.
+- Network attackers against the agent side. The bridge and gateway use local stdio and open no listening socket. The IMAP/SMTP backend makes outbound TLS connections only (T16).
 - Multi-host deployments and distributed locking.
 - Model alignment, refusal training, or detecting prompt injection in content.
 - The security of real mail providers, and authentication between the agent and its MCP client.
@@ -83,4 +88,5 @@ These are known and **not** solved here.
 python -m unittest discover -s tests -t .      # every test named above
 python demo/run_demo.py                         # mail flow: happy path plus each refusal
 python examples/gateway_demo.py                 # MCP gateway: propose, refuse, approve, execute once
+python -m unittest tests.test_imap_smtp         # real IMAP/SMTP code against loopback test servers
 ```
