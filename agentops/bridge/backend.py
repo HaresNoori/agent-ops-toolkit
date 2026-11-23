@@ -17,6 +17,11 @@ from pathlib import Path
 from ..mail.builder import html_to_text
 
 
+class BackendRefused(ValueError):
+    """Raised before anything is sent."""
+    maybe_sent = False
+
+
 class MockMailBackend:
     def __init__(self, root: str | Path):
         self.root = Path(root)
@@ -35,8 +40,10 @@ class MockMailBackend:
         """What the client would actually send now. It may differ from what was reviewed."""
         return json.loads((self.root / "drafts" / f"{draft_id}.json").read_text(encoding="utf-8"))
 
-    def send(self, draft_id: str) -> str:
+    def send(self, draft_id: str, expected: dict | None = None) -> str:
         d = self.load_draft(draft_id)
+        if expected is not None and d != expected:
+            raise BackendRefused("draft changed between verification and send")
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = d["sender"], ", ".join(d["to"]), d["subject"]
         if d.get("cc"):

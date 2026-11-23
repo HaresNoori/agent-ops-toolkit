@@ -69,7 +69,7 @@ class MailBridge:
         self.state = self.home / "state"
         (self.state / "pending").mkdir(parents=True, exist_ok=True)
         (self.state / "used").mkdir(parents=True, exist_ok=True)
-        self.backend = backend or MockMailBackend(self.home / "mailbox")
+        self.backend = backend or make_backend(self.home)
         self.agent = agent or os.environ.get("AGENTOPS_AGENT", "unnamed-agent")
         self.channels = channel_registry
 
@@ -180,10 +180,20 @@ class MailBridge:
         if gate is not None:
             gate.consume(d)
         pfile.replace(self.state / "used" / f"{d}.json")
-        message_id = self.backend.send(p["draft_id"])
+        try:
+            message_id = self.backend.send(p["draft_id"], expected=live)
+        except Exception as e:  # the digest stays consumed: a retry must be a new, re-approved draft
+            if getattr(e, "maybe_sent", True):  # unknown outcome: record the contact so nobody re-sends
+                self.ledger().record(to=p["to"], cc=p["cc"], channel=c["channel"], sender=p["sender"],
+                                     package_sha256=d, message_id=f"UNCONFIRMED ({type(e).__name__})",
+                                     lead_id=p.get("lead_id"))
+                raise Refused(f"send outcome unknown ({e}); recorded as contacted in the ledger; "
+                              "a human must reconcile against the Sent folder") from None
+            raise Refused(f"send failed before anything left ({e}); digest consumed, re-draft to retry") from None
         self.ledger().record(to=p["to"], cc=p["cc"], channel=c["channel"], sender=p["sender"],
                              package_sha256=d, message_id=message_id, lead_id=p.get("lead_id"))
-        return {"sent": True, "digest": d, "message_id": message_id, "to": p["to"],
+        warnings = list(getattr(self.backend, "last_warnings", None) or [])
+        return {"sent": True, "digest": d, "message_id": message_id, "to": p["to"], "warnings": warnings,
                 "next": "run the post-send auditor against the Sent folder"}
 
     # -- MCP plumbing --------------------------------------------------------
@@ -219,7 +229,8 @@ class MailBridge:
             try:
                 out = fn(args)
                 if name in WRITE_TOOLS:
-                    self.journal({"tool": name, "ok": True, "digest": out.get("digest"), "to": out.get("to")})
+                    self.journal({"tool": name, "ok": True, "digest": out.get("digest"), "to": out.get("to"),
+                                  "warnings": out.get("warnings") or []})
                 return ok({"content": [{"type": "text", "text": json.dumps(out, indent=1)}], "isError": False})
             except Exception as e:  # report, never crash the server
                 if name in WRITE_TOOLS:
@@ -237,6 +248,22 @@ class MailBridge:
         if res["isError"]:
             raise Refused(text)
         return json.loads(text)
+
+
+def make_backend(home: str | Path):
+    """The backend named in config.json "backend" ({"type": "mock"} by default, or "imap_smtp")."""
+    home = Path(home)
+    full = json.loads((home / "config.json").read_text(encoding="utf-8"))
+    cfg = full.get("backend", {"type": "mock"}) if isinstance(full, dict) else None
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("type"), str):
+        raise Refused("backend config must be an object with a 'type' (fail closed)")
+    kind = cfg["type"]
+    if kind == "mock":
+        return MockMailBackend(home / "mailbox")
+    if kind == "imap_smtp":
+        from .imap_smtp import ImapSmtpBackend
+        return ImapSmtpBackend.from_config(cfg)
+    raise Refused(f"unknown backend type '{kind}' (fail closed)")
 
 
 def _list(v) -> list[str]:

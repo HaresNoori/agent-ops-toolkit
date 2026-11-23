@@ -2,9 +2,9 @@
 
 **AI operations guardrails for mining and resources teams.** You can let AI agents run business development outreach and back-office operations without the duplicate emails, unsafe sends and agent collisions that usually come with it.
 
-Mining is a small industry with long memories. A junior's CFO who gets the same pitch twice from two of your agents, or an investor who asked not to be contacted and hears from you anyway, is a reputational cost you can't take back. This toolkit makes those failures structurally impossible rather than merely unlikely.
+Mining is a small industry with long memories. A junior's CFO who gets the same pitch twice from two of your agents, or an investor who asked not to be contacted and hears from you anyway, is a reputational cost you can't take back. This toolkit makes each of those failures fail closed by construction: the unsafe send is refused, not merely discouraged. That holds under a few deployment assumptions, which [THREAT_MODEL.md](THREAT_MODEL.md) states up front along with what it does not protect against.
 
-It is the generic, open-source form of a design I run in production with a multi-vendor agent team. The code is written fresh, has no dependencies beyond the Python standard library, and runs offline against a mock mailbox. All examples are fictional.
+It is the generic, open-source form of a design I run in production with a multi-vendor agent team. The code is written fresh and has no dependencies beyond the Python standard library. It runs offline against a mock mailbox, or against a real one over IMAP/SMTP. All examples are fictional.
 
 *Author: Hares Noori. Contact: hares.noori777@gmail.com*
 
@@ -16,14 +16,18 @@ It is the generic, open-source form of a design I run in production with a multi
 |---|---|
 | Two agents email the same prospect, or one agent emails them twice | A **sent ledger** checked when drafting *and again at send time*, **claim-before-work** on every lead, and **one accountable sender per channel** |
 | An agent emails someone who asked not to be contacted | A **do-not-contact list** (domain, subdomain and address) enforced by the pre-send guard *and* re-checked by the post-send auditor |
-| A message goes out that the human never actually approved | The approval is bound to the **SHA-256 of the exact package** (sender, recipients, subject, HTML). Change one character, add a Cc, or edit the draft in the mail client, and the send is refused |
-| "Approved" drafts get sent twice after a retry | **Single-use digests.** A refused attempt (wrong mode, drift) keeps the digest; a successful one consumes it *before* the send call |
+| A message goes out that the human never actually approved | The approval is bound to the **SHA-256 of the exact package** (sender, recipients, subject, HTML). Change one character, add a Cc, or edit the draft in the mail client, and the send is refused. In **gate mode** only an operator-signed approval counts; in legacy mode the caller supplies the record, which binds *what* was approved but not *who* (THREAT_MODEL T1) |
+| "Approved" drafts get sent twice after a retry | **Single-use digests.** A refused attempt (wrong mode, drift) keeps the digest; a successful one consumes it *before* the send call. If the outcome of a send is unknown (connection dropped mid-transfer), the contact is recorded in the ledger anyway, so no agent re-sends; a human reconciles |
 | Emails that look broken in Outlook: collapsed paragraphs, hard wraps, double sign-offs | A **deterministic HTML builder** plus a **format linter**. The guard rebuilds the HTML and byte-compares, so hand-pasted bodies are rejected |
 | Agents with mail access doing more than they should | A **mode flag** (`read_only` < `drafts` < `full`) re-read on every call, plus a **sender allowlist** |
 | A safety file goes missing and everything quietly passes | **Fail closed.** A missing or malformed DNC list, screening register, allowlist or ledger blocks the send |
-| An agent approves its own action, or a tool changes after approval | **Out-of-band, HMAC-signed approvals**: the agent-facing tools take a digest only. The **MCP gateway** hashes each upstream tool's definition into the digest and refuses if it changes before execution |
+| An agent approves its own action, or a tool changes after approval | **Out-of-band, HMAC-signed approvals** (the approval gate, the MCP gateway and the mail bridge in gate mode): the agent-facing tools take a digest only. The **MCP gateway** hashes each upstream tool's definition into the digest and refuses if it changes before execution |
 | An MCP server's destructive tool is labelled read-only | **Default deny**: every upstream tool is gated unless the operator lists it as pass-through; upstream hints are not trusted |
 | Nobody knows what actually left the building | A **post-send auditor** re-checks the server's Sent copy (format, DNC, Bcc, attachment hashes, tracking-pixel images), plus append-only journals for every attempt |
+
+## Before you deploy
+
+The guarantees assume the agent cannot write to the bridge home, gate, policy files or ledger, and cannot read the approver key. Run agents as a separate OS user or in a container and give them only the MCP connection. These and the other assumptions are in [THREAT_MODEL.md section 2](THREAT_MODEL.md#2-trust-assumptions-read-these-first), and the residual risks are in section 5.
 
 ## Architecture
 
@@ -65,7 +69,7 @@ The same pattern works for any side-effecting tool, not only mail.
 - **`agentops/gate`**: a generic approval gate. `propose` → human `approve` (signed, out of band) → `consume` exactly once. It also covers expiry, final rejection and an append-only journal.
 - **MCP gateway** (`agentops/adapters/mcp_gateway.py`): put *any* stdio MCP server behind the gate. Pass-through tools run, gated tools return a digest, and `gate_execute(digest)` runs an approved call once. Stdlib only.
 - **LangGraph adapter** (`agentops/adapters/langgraph_gate.py`): propose, then `interrupt()` for human review, then execute, with the resume value bound to the digest shown. Tested against LangGraph 1.2.24.
-- **[THREAT_MODEL.md](THREAT_MODEL.md)**: the assets, trust assumptions, 15 threats each mapped to code and tests, and residual risks stated plainly.
+- **[THREAT_MODEL.md](THREAT_MODEL.md)**: the assets, trust assumptions, 18 threats each mapped to code and tests, and residual risks stated plainly.
 
 ```bash
 python examples/gateway_demo.py          # propose, refuse, approve, rug-pull refused, execute once
@@ -91,6 +95,7 @@ agentops/
     server.py          MCP server (JSON-RPC over stdio): mail_status, mail_create_draft, mail_send
     sdk_server.py      optional: the same bridge served through the official MCP Python SDK
     backend.py         mock mail backend (drafts + Sent folder as .eml)
+    imap_smtp.py       real mailbox backend: drafts in the IMAP Drafts folder, send over SMTP, copy to Sent
   gate/
     store.py           generic approval gate: propose / approve (HMAC, out of band) / consume once
     cli.py             the approver's command line (list, show, approve with retyped digest prefix, reject)
@@ -106,7 +111,7 @@ demo/run_demo.py       end-to-end mail walkthrough: happy path plus every refusa
 examples/              gateway demo, toy upstream MCP server, LangGraph example
 THREAT_MODEL.md        threats, mitigations (code + test for each), residual risks
 docs/INTEGRATIONS.md   what it builds on (MCP, A2A), how it plugs into LangGraph/CrewAI, prior art and the gap
-tests/                 107 unit and integration tests (5 need optional LangGraph or the MCP SDK and skip without them)
+tests/                 135 unit and integration tests (4 need optional LangGraph or the MCP SDK and skip without them)
 ```
 
 ## Run it
@@ -153,7 +158,24 @@ Point any MCP client that speaks stdio at the server:
 
 For production, turn on **gate mode**. Add `"approval_gate": {"root": "gate", "key_file": "secret/approver.key"}` to `config.json`, create the key with `python -m agentops.gate.cli --root GATE --key-file KEY init-key`, and keep it unreadable by the agent. `mail_send` then ignores any approval the caller passes and accepts only operator-signed approvals. Without it (legacy mode), the caller passes the approval record, which binds *what* was approved but not *who* approved it.
 
-The bridge home holds `config.json` (mode, allowed senders, channel), `signature.json`, a `policy/` folder and the ledger. If it also holds `channels.json`, only the registered sender for the channel (matched against `AGENTOPS_AGENT`) can call `mail_send`. `agentops/fixtures.py` builds a complete example. To go live, replace `MockMailBackend` with an adapter for your mail client or provider. It needs four methods: `health`, `save_draft`, `load_draft` and `send`.
+The bridge home holds `config.json` (mode, allowed senders, channel), `signature.json`, a `policy/` folder and the ledger. If it also holds `channels.json`, only the registered sender for the channel (matched against `AGENTOPS_AGENT`) can call `mail_send`. `agentops/fixtures.py` builds a complete example.
+
+### Connect a real mailbox (IMAP/SMTP)
+
+Add a `backend` block to `config.json`:
+
+```json
+"backend": {"type": "imap_smtp", "imap_host": "mail.example.com", "smtp_host": "mail.example.com",
+            "username": "ops@example.com", "password_env": "AGENTOPS_MAIL_PASSWORD", "security": "ssl"}
+```
+
+- The password is read from the named environment variable when it is needed. It is never stored in config, logged or returned.
+- TLS is the default (`ssl`, or `starttls`). Plaintext is refused unless the host is loopback and `allow_insecure_loopback` is set, which exists only for local test servers.
+- Drafts sit in the mailbox's Drafts folder, so a human can read them in any mail client. Edits made there after approval are caught by the drift check, and again by a second comparison inside `send`.
+- `send` rebuilds the message from the verified fields only (anything else added in a mail client, including a plain-text edit, is dropped), delivers to To, Cc and Bcc with no Bcc header on the wire, then attempts to file the full copy in Sent and delete the draft; if either step fails the send result carries a warning. Point the post-send auditor at an export of the Sent folder, or call `agentops.mail.auditor.audit_message` on the fetched bytes.
+- The tests run this backend against small IMAP and SMTP servers on 127.0.0.1 (`tests/fake_mail_servers.py`). No real account is used.
+
+Any other backend needs the same four methods: `health`, `save_draft`, `load_draft` and `send`.
 
 ### Use the pieces on their own
 
@@ -184,7 +206,7 @@ It speaks MCP, can gate any existing MCP server through the gateway, plugs into 
 
 ## Design choices worth arguing about
 
-- **Humans approve digests, not vibes.** "Looks good, send it" only counts against one package hash. This is what makes it safe to let an agent hold the send button.
+- **Humans approve digests, not vibes.** "Looks good, send it" only counts against one package hash. With gate mode on, that approval can only come from the operator's side, which is what makes it safe to let an agent hold the send button.
 - **Consume before send.** If the process dies mid-send, the digest is already spent, so a retry can never double-send. The cost is that an ambiguous failure needs a human to reconcile it, and that is deliberate.
 - **One writer per channel instead of distributed locks.** With a single accountable sender, the check-then-send against the ledger can't race, and the audit trail has one owner.
 - **Claims are files created with `O_EXCL`.** They are atomic across threads and processes, need no lock server, and are easy to inspect with `ls`.
