@@ -55,7 +55,7 @@ def check(draft: Draft, policy: Policy | str | Path, ledger: SentLedger, signatu
     try:
         if not isinstance(policy, Policy):
             policy = load_policy(policy)
-        sent_rows = ledger.entries()
+        already = ledger.contacted_addresses()
     except (PolicyError, LedgerError) as exc:
         return _finish({"result": "FAIL", "fails": [f"safety source unavailable: {exc}"], "digest": digest}, log_path)
 
@@ -73,7 +73,6 @@ def check(draft: Draft, policy: Policy | str | Path, ledger: SentLedger, signatu
         fails.append("no To recipient")
     if not draft.subject.strip():
         fails.append("empty subject")
-    already = {norm(x) for r in sent_rows for x in r.get("to", []) + r.get("cc", [])}
     for role, lst in (("To", draft.to), ("Cc", draft.cc), ("Bcc", draft.bcc)):
         for addr in lst:
             a = norm(addr)
@@ -83,6 +82,8 @@ def check(draft: Draft, policy: Policy | str | Path, ledger: SentLedger, signatu
             hit = policy.dnc_hit(a)
             if hit:
                 fails.append(f"do-not-contact match in {role}: {a} ({hit})")
+            if a in already:  # To, Cc and Bcc alike: a Bcc'd person has been contacted too
+                fails.append(f"already contacted (sent ledger) in {role}: {a}")
             if role == "Bcc":
                 if a in policy.forbidden_bcc:
                     fails.append(f"forbidden Bcc: {a}")
@@ -90,8 +91,6 @@ def check(draft: Draft, policy: Policy | str | Path, ledger: SentLedger, signatu
             v = policy.verdict(a)
             if v != "IN":
                 fails.append(f"recipient {v} in screening register: {a}")
-            if a in already:
-                fails.append(f"already contacted (sent ledger): {a}")
 
     rec = {"result": "FAIL" if fails else "PASS", "fails": fails, "digest": digest}
     if not fails:
