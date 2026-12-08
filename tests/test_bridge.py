@@ -102,6 +102,33 @@ class Bridge(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "already contacted"):
             self.send(d2)
 
+    def test_crash_during_transport_leaves_a_blocking_write_ahead_row(self):
+        F.set_mode(self.home, "full")
+        d = self.draft()
+
+        class Crash(BaseException):  # a process kill, not an ordinary exception the bridge handles
+            pass
+
+        def die(*_a, **_k):
+            raise Crash()
+
+        self.b.backend.send = die
+        with self.assertRaises(Crash):
+            self.send(d)
+        rows = [json.loads(x) for x in (self.home / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual((rows[-1]["status"], rows[-1]["package_sha256"]), ("pending", d["digest"]))
+        fresh = MailBridge(self.home, agent="worker-2")  # another agent, after the crash
+        with self.assertRaisesRegex(Refused, "already contacted"):
+            fresh.call("mail_create_draft", to=[F.LEAD_A], **dict(ARGS, subject="Second try"))
+
+    def test_send_records_bcc_and_blocks_recontact(self):
+        F.set_mode(self.home, "full")
+        self.send(self.draft(bcc=["quiet@alpha.example.com"]))
+        last = [json.loads(x) for x in (self.home / "ledger.jsonl").read_text(encoding="utf-8").splitlines()][-1]
+        self.assertEqual((last["bcc"], last["status"]), (["quiet@alpha.example.com"], "sent"))
+        with self.assertRaisesRegex(Refused, "already contacted"):
+            self.draft(to=["quiet@alpha.example.com"])
+
     def test_send_time_dnc_update(self):
         F.set_mode(self.home, "full")
         d = self.draft()

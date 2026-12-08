@@ -149,6 +149,39 @@ class Guard(TempHome):
         r = check(self.draft(), self.policy, self.ledger, SIG)
         self.assertEqual(r["result"], "FAIL")
 
+    def test_fails_closed_on_missing_ledger(self):
+        (self.home / "ledger.jsonl").unlink()
+        r = check(self.draft(), self.policy, self.ledger, SIG)
+        self.assertEqual(r["result"], "FAIL")
+        self.assertIn("ledger", r["fails"][0])
+
+    def test_ledger_init_creates_empty_and_never_overwrites(self):
+        fresh = SentLedger(self.home / "new" / "ledger.jsonl")
+        fresh.init()
+        self.assertEqual(fresh.entries(), [])
+        from agentops.ledger import LedgerError
+        with self.assertRaises(LedgerError):
+            self.ledger.init()  # the seeded ledger survives
+        self.assertTrue(self.ledger.contacted(F.LEAD_B))
+
+    def test_bcc_recipient_is_deduped_both_ways(self):
+        self.ledger.record(to=["x@alpha.example.com"], cc=[], bcc=[F.LEAD_A], channel="email",
+                           sender=F.SENDER, package_sha256="1" * 64, message_id="<b@mock.invalid>")
+        self.assertIn("already contacted (sent ledger) in To", self._fails(to=[F.LEAD_A]))
+        self.assertIn("already contacted (sent ledger) in Bcc", self._fails(bcc=[F.LEAD_B]))
+
+    def test_pending_counts_as_contact_and_not_sent_clears_it(self):
+        row = dict(to=[F.LEAD_A], cc=[], channel="email", sender=F.SENDER, package_sha256="2" * 64)
+        self.ledger.record(**row, message_id="PENDING", status="pending")
+        self.assertTrue(self.ledger.contacted(F.LEAD_A))
+        self.ledger.record(**row, message_id="NOT SENT", status="not_sent")
+        self.assertFalse(self.ledger.contacted(F.LEAD_A))
+
+    def test_unknown_ledger_status_fails_closed(self):
+        with open(self.home / "ledger.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"to": ["a@alpha.example.com"], "status": "maybe"}) + "\n")
+        self.assertEqual(check(self.draft(), self.policy, self.ledger, SIG)["result"], "FAIL")
+
     def test_guard_log_written(self):
         log = self.home / "guard.jsonl"
         check(self.draft(), self.policy, self.ledger, SIG, log_path=log)

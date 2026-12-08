@@ -71,6 +71,7 @@ class Coordination(unittest.TestCase):
 
     def test_stale_release_requires_no_send_evidence(self):
         ledger = SentLedger(self.root / "ledger.jsonl")
+        ledger.init()
         self.inbox.claim(W[0], self.lid)
         self.inbox.release_stale(SYSTEM, self.lid, ledger, "worker timed out before drafting")
         self.assertIsNone(self.inbox.owner(self.lid))

@@ -176,22 +176,26 @@ class MailBridge:
                   load_policy(self.home / "policy"), self.ledger(), self.signature(), approval)
         if g["result"] != "PASS":
             raise Refused("send-time guard " + g["result"] + ": " + "; ".join(g["fails"]) + " (digest kept)")
-        # consume first: a crash after this point can never cause a second send of the same digest
+        ledger = self.ledger()
+        row = {"to": p["to"], "cc": p["cc"], "bcc": p["bcc"], "channel": c["channel"], "sender": p["sender"],
+               "package_sha256": d, "lead_id": p.get("lead_id")}
+        # write-ahead: the contact is in the ledger before anything can leave, so a crash at any later
+        # point leaves a `pending` row that blocks every agent until a human reconciles it
+        ledger.record(**row, message_id="PENDING (write-ahead)", status="pending")
+        # then consume: a crash after this point can never cause a second send of the same digest
         if gate is not None:
             gate.consume(d)
         pfile.replace(self.state / "used" / f"{d}.json")
         try:
             message_id = self.backend.send(p["draft_id"], expected=live)
         except Exception as e:  # the digest stays consumed: a retry must be a new, re-approved draft
-            if getattr(e, "maybe_sent", True):  # unknown outcome: record the contact so nobody re-sends
-                self.ledger().record(to=p["to"], cc=p["cc"], channel=c["channel"], sender=p["sender"],
-                                     package_sha256=d, message_id=f"UNCONFIRMED ({type(e).__name__})",
-                                     lead_id=p.get("lead_id"))
+            if getattr(e, "maybe_sent", True):  # unknown outcome: the contact stays recorded so nobody re-sends
+                ledger.record(**row, message_id=f"UNCONFIRMED ({type(e).__name__})", status="unconfirmed")
                 raise Refused(f"send outcome unknown ({e}); recorded as contacted in the ledger; "
                               "a human must reconcile against the Sent folder") from None
+            ledger.record(**row, message_id=f"NOT SENT ({type(e).__name__})", status="not_sent")
             raise Refused(f"send failed before anything left ({e}); digest consumed, re-draft to retry") from None
-        self.ledger().record(to=p["to"], cc=p["cc"], channel=c["channel"], sender=p["sender"],
-                             package_sha256=d, message_id=message_id, lead_id=p.get("lead_id"))
+        ledger.record(**row, message_id=message_id, status="sent")
         warnings = list(getattr(self.backend, "last_warnings", None) or [])
         return {"sent": True, "digest": d, "message_id": message_id, "to": p["to"], "warnings": warnings,
                 "next": "run the post-send auditor against the Sent folder"}
