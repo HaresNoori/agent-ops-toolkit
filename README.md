@@ -129,7 +129,7 @@ demo/run_demo.py       end-to-end mail walkthrough: happy path plus every refusa
 examples/              gateway demo, toy upstream MCP server, LangGraph example, machine_guard configs
 THREAT_MODEL.md        threats, mitigations (code + test for each), residual risks
 docs/INTEGRATIONS.md   what it builds on (MCP, A2A), how it plugs into LangGraph/CrewAI, prior art and the gap
-tests/                 135 unit and integration tests (4 need optional LangGraph or the MCP SDK and skip without them)
+tests/                 142 unit and integration tests, plus 98 for machine_guard (4 need optional LangGraph or the MCP SDK and skip without them)
   machine_guard/       separate pytest suite for machine_guard (not part of the unittest run)
 ```
 
