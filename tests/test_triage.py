@@ -1119,7 +1119,7 @@ def _text(path):
 
 
 DOC = _text(ROOT / "docs" / "TRIAGE.md") if (ROOT / "docs" / "TRIAGE.md").exists() else ""
-README = _text(ROOT / "README.md")
+README = _text(ROOT / "docs" / "USAGE.md")
 
 
 def fences(text, lang):
@@ -1138,7 +1138,7 @@ class Docs(unittest.TestCase):
         self.assertEqual(ids, [i for i, _, _ in rules.ordered_rules(rules.Config())])
 
     def test_commands_are_written_for_both_shells(self):
-        for text, name in ((DOC, "TRIAGE.md"), (README, "README.md")):
+        for text, name in ((DOC, "TRIAGE.md"), (README, "USAGE.md")):
             sh, ps = fences(text, "sh"), fences(text, "powershell")
             blocks = [b for b in sh + ps if "agentops.triage" in b]
             if name == "TRIAGE.md":
