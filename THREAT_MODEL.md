@@ -90,3 +90,18 @@ python demo/run_demo.py                         # mail flow: happy path plus eac
 python examples/gateway_demo.py                 # MCP gateway: propose, refuse, approve, execute once
 python -m unittest tests.test_imap_smtp         # real IMAP/SMTP code against loopback test servers
 ```
+
+## 8. machine_guard (resource accidents, not approvals)
+
+`agentops/machine_guard` is separate from the approval workflow above, and the threats and residual risks numbered here do not cover it.
+
+**It helps against** accidents on one shared Windows PC:
+
+- a wrapped heavy job taking more CPU, runtime, log space or disk than its limits allow;
+- an agent's hooked shell tool running a `python -` heredoc, a bulk Python kill or an unwrapped heavy job, in the command shapes the patterns recognise;
+- free RAM falling below your floor while the governor is running (best effort: it acts only on processes your config lists);
+- a stuck-looking REPL or a very large growing log going unnoticed, when the watchdog is run (it only alerts).
+
+**It does not protect against** a hostile or determined agent: the hook matches text and is not a sandbox or security boundary. Nothing guards processes started outside the hook or the wrapper. Job memory is not capped, temperature is not measured and device health is not guaranteed. An agent that can edit the governor config or the hook settings can change or disable these controls. A `close_allowed` rule that matches too much can kill an application and lose unsaved work.
+
+Setup, tests and untested items: [docs/MACHINE_GUARD.md](docs/MACHINE_GUARD.md).

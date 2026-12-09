@@ -4,7 +4,7 @@
 
 Mining is a small industry with long memories. A junior's CFO who gets the same pitch twice from two of your agents, or an investor who asked not to be contacted and hears from you anyway, is a reputational cost you can't take back. This toolkit makes each of those failures fail closed by construction: the unsafe send is refused, not merely discouraged. That holds under a few deployment assumptions, which [THREAT_MODEL.md](THREAT_MODEL.md) states up front along with what it does not protect against.
 
-It is the generic, open-source form of a design I run in production with a multi-vendor agent team. The code is written fresh and has no dependencies beyond the Python standard library. It runs offline against a mock mailbox, or against a real one over IMAP/SMTP. All examples are fictional.
+It is the generic, open-source form of a design I run in production with a multi-vendor agent team. The code is written fresh and has no dependencies beyond the Python standard library (one optional module, the RAM governor, uses `psutil`). It runs offline against a mock mailbox, or against a real one over IMAP/SMTP. All examples are fictional.
 
 *Author: Hares Noori. Contact: hares.noori777@gmail.com*
 
@@ -77,6 +77,23 @@ python examples/langgraph_example.py     # needs: pip install langgraph
 python -m agentops.gate.cli --root GATE --key-file KEY list    # the human approver's side
 ```
 
+## Keep the agents' PC running (machine_guard)
+
+A resources team often runs its AI agents on one office PC, next to a geospatial export, a block-model script or a long Python job. Agents start processes freely, so that PC can run out of memory, sit at full CPU or fill its disk. These four Windows tools are for that.
+
+- **RAM floor governor** (`ram_governor`): keeps a set share of RAM free by trimming, then demoting, then closing only the apps your config marks closeable.
+- **Heavy-job wrapper** (`guarded_run`): runs one heavy job at a time under a CPU cap, a runtime budget, and log and disk limits.
+- **Runaway watchdog** (`runaway_watchdog`): alerts on stuck-looking Python REPLs and very large growing logs; it stops nothing.
+- **Stdin-heredoc blocker** (`block_python_stdin`): a pre-tool hook that refuses `python -` heredocs, bulk Python kills and unwrapped heavy jobs.
+
+`psutil` is optional and only the RAM governor needs it (`pip install psutil`). The tests also need `pytest`:
+
+```bash
+python -B -m pytest tests/machine_guard -q
+```
+
+Read [docs/MACHINE_GUARD.md](docs/MACHINE_GUARD.md) before relying on it: it covers setup, limits and what is untested.
+
 ## What's in the box
 
 ```
@@ -107,16 +124,18 @@ agentops/
     inbox.py           lead inbox: intake dedup, atomic claims, owner-only status, safe stale release
     channels.py        one sender per channel
     a2a.py             lead status exposed as Agent2Agent (A2A) task states
+  machine_guard/       Windows only: RAM floor governor, heavy-job wrapper, runaway watchdog, pre-tool hook
 demo/run_demo.py       end-to-end mail walkthrough: happy path plus every refusal
-examples/              gateway demo, toy upstream MCP server, LangGraph example
+examples/              gateway demo, toy upstream MCP server, LangGraph example, machine_guard configs
 THREAT_MODEL.md        threats, mitigations (code + test for each), residual risks
 docs/INTEGRATIONS.md   what it builds on (MCP, A2A), how it plugs into LangGraph/CrewAI, prior art and the gap
 tests/                 135 unit and integration tests (4 need optional LangGraph or the MCP SDK and skip without them)
+  machine_guard/       separate pytest suite for machine_guard (not part of the unittest run)
 ```
 
 ## Run it
 
-Requires Python 3.10+. No dependencies. LangGraph and the MCP SDK are optional.
+Requires Python 3.10+. No dependencies. LangGraph, the MCP SDK and `psutil` (RAM governor only) are optional.
 
 ```bash
 python demo/run_demo.py
