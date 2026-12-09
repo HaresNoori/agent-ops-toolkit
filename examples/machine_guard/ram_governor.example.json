@@ -1,0 +1,25 @@
+{
+  "_comment": "Example only; the Example* names are fictional. Rule keys: name (exact), name_contains, exe_contains, exe_startswith, cmd_contains. All given keys must match; a key matches if any listed value matches (case-insensitive). Check order: protected, browser, close_allowed, throttle. Anything unmatched is never touched.",
+  "target_free_pct": 25,
+  "watch_close_below_pct": 15,
+  "close_grace_s": 10,
+  "idle_cpu_pct": 5,
+  "protected": [
+    {"exe_startswith": ["c:\\windows\\"]},
+    {"name": ["system", "registry", "memcompression", "secure system", "system idle process", "explorer.exe"]},
+    {"name_contains": ["exampleagentcli", "examplemail"]},
+    {"name": ["node.exe"], "cmd_contains": ["example-message-broker"]}
+  ],
+  "browser": [
+    {"name": ["chrome.exe", "msedge.exe"]}
+  ],
+  "browser_renderer_cmd": "--type=renderer",
+  "throttle": [
+    {"name_contains": ["examplechat"]},
+    {"name": ["examplegis.exe"], "_unless_job_matches": "gis"},
+    {"name_contains": ["exampleoffice"], "_only_when_idle": true}
+  ],
+  "close_allowed": [
+    {"name": ["exampleassistant.exe"]}
+  ]
+}

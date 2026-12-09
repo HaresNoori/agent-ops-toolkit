@@ -1,0 +1,13 @@
+{
+  "_comment": "One common shape for registering a pre-tool hook. Check your agent CLI's documentation for its own file name, matcher names and payload format.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {"type": "command", "command": "python -B -m agentops.machine_guard.block_python_stdin"}
+        ]
+      }
+    ]
+  }
+}
