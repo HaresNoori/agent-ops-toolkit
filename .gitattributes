@@ -1,2 +1,4 @@
 *.sh text eol=lf
 *.ps1 text eol=crlf
+examples/triage/inbox/*.eml -text
+examples/triage/inbox.mbox -text

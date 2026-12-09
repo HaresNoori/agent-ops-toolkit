@@ -1,0 +1,28 @@
+From: Jonas Weber <jonas.weber@example.org>
+To: priya.shah@example.com
+Subject: Draft accounts and schedule
+Date: Wed, 30 Dec 2026 14:30:00 +0000
+Message-ID: <draft-accts-3@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mix1"
+
+--mix1
+Content-Type: text/plain; charset=utf-8
+
+Please review the attached draft accounts and confirm by 15 January 2027.
+
+--mix1
+Content-Type: application/pdf; name="draft-accounts-2026.pdf"
+Content-Disposition: attachment; filename="draft-accounts-2026.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQgc3ludGhldGljIHBsYWNlaG9sZGVyLCBub3QgYSByZWFsIGRvY3VtZW50
+
+--mix1
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="schedule.xlsx"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQgc3ludGhldGljIHBsYWNlaG9sZGVyLCBub3QgYSByZWFsIGRvY3VtZW50
+
+--mix1--

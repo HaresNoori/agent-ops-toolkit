@@ -1,0 +1,56 @@
+{
+  "messages": [
+    {
+      "message_id": "<json-1@example.org>",
+      "from": "Keira Marsh <keira.marsh@example.org>",
+      "to": [
+        "priya.shah@example.com"
+      ],
+      "subject": "Invoice query",
+      "date": "2026-12-29T10:15:00+00:00",
+      "body": "Hi Priya,\n\nCould you check invoice 2041 and let me know by 5 January?\n\nKeira"
+    },
+    {
+      "message_id": "<json-2@example.org>",
+      "from": "Tax Tips Weekly <news@taxtips.example.org>",
+      "to": "priya.shah@example.com",
+      "subject": "Weekly digest",
+      "date": "Tue, 29 Dec 2026 06:00:00 +0000",
+      "body": "Please renew by Friday.",
+      "headers": {
+        "List-Id": "tips.taxtips.example.org",
+        "Precedence": "bulk"
+      }
+    },
+    {
+      "message_id": "<json-3@example.org>",
+      "from": "Jonas Weber <jonas.weber@example.org>",
+      "to": [
+        "priya.shah@example.com"
+      ],
+      "cc": [
+        "tom.reid@example.com"
+      ],
+      "subject": "Signed forms",
+      "date": "2026-12-30T16:00:00Z",
+      "html": "<p>Hello,</p><p>Please post the signed forms by end of next month.</p>",
+      "attachments": [
+        "forms-scan.pdf"
+      ]
+    },
+    {
+      "message_id": "<json-4@example.org>",
+      "from": "Mr Dunmore <dunmore@example.org>",
+      "to": [
+        "priya.shah@example.com"
+      ],
+      "subject": "Missing date field",
+      "date": [
+        "not",
+        "a",
+        "string"
+      ],
+      "body": "Is this right?"
+    }
+  ]
+}

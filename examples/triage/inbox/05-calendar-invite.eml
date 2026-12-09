@@ -1,0 +1,25 @@
+From: Amina Okafor <amina.okafor@example.com>
+To: priya.shah@example.com
+Subject: Invitation: Year-end review
+Date: Tue, 29 Dec 2026 10:00:00 +0000
+Message-ID: <invite-year-end@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="cal1"
+
+--cal1
+Content-Type: text/plain; charset=utf-8
+
+Amina Okafor has invited you to Year-end review. Could you accept or decline?
+
+--cal1
+Content-Type: text/calendar; method=REQUEST; charset=utf-8
+
+BEGIN:VCALENDAR
+METHOD:REQUEST
+BEGIN:VEVENT
+SUMMARY:Year-end review
+DTSTART:20270105T100000Z
+END:VEVENT
+END:VCALENDAR
+
+--cal1--

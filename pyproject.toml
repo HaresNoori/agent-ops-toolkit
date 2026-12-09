@@ -24,6 +24,7 @@ mcp = ["mcp"]
 agentops-gate = "agentops.gate.cli:main"
 agentops-bridge = "agentops.bridge.server:main"
 agentops-gateway = "agentops.adapters.mcp_gateway:main"
+agentops-triage = "agentops.triage.cli:main"
 
 # The single source of the version is agentops/__init__.py.
 [tool.setuptools.dynamic]
