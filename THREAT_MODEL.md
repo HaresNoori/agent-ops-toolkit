@@ -105,3 +105,19 @@ python -m unittest tests.test_imap_smtp         # real IMAP/SMTP code against lo
 **It does not protect against** a hostile or determined agent: the hook matches text and is not a sandbox or security boundary. Nothing guards processes started outside the hook or the wrapper. Job memory is not capped, temperature is not measured and device health is not guaranteed. An agent that can edit the governor config or the hook settings can change or disable these controls. A `close_allowed` rule that matches too much can kill an application and lose unsaved work.
 
 Setup, tests and untested items: [docs/MACHINE_GUARD.md](docs/MACHINE_GUARD.md).
+
+## 9. triage (reading exported mail, not approvals)
+
+`agentops/triage` is separate from the approval workflow above, and the threats and residual risks numbered here do not cover it. It reads exported messages (a folder of `.eml` files, an `.mbox` file or a JSON file) and writes a table. Message content is untrusted input.
+
+**It helps against:**
+
+- **Network use or sending.** The triage code imports no network or process module.
+- **Changes to the mail it reads.** Input is opened `rb`; bytes, modification times and names are unchanged after a run.
+- **A message changing the rules, the output path or the exit status.** Rules come only from the built-in set and the rules file, paths only from the command line, and the exit status only from how the run went.
+- **A message breaking or forging table rows.** Pipes, backslashes, line breaks, HTML, Markdown link and image syntax (bare URLs still autolink), control and bidirectional characters are neutralised, so every row keeps nine cells.
+- **A message hiding another through a copied Message-ID.** Only a message with the same ID and the same content is dropped.
+- **Writing outside the named output folder**, through a link, or over the input.
+- **Oversized or broken input stopping the run.** Size and message caps, malformed messages, bad encodings and deep nesting end in an Errors entry or a one-line refusal.
+
+**It does not protect against:** wrong classification (a sender can word a message to look like a request, or avoid request words, or copy bulk-mail headers); forged senders (the `From` header is not authenticated; there is no SPF, DKIM or DMARC check); readable hostile text in the table (it is escaped, not removed); malicious attachments (names only, nothing is opened or scanned); parser denial of service beyond the size caps (Python's `email` and `html.parser` handle the bytes and no time limit is enforced); a rules file that is wrong or hostile; a local attacker who can write to the input or output folders; and date misreadings (time zones, bank holidays, other languages).

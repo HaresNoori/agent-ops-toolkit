@@ -1,0 +1,19 @@
+{
+  "me": ["priya.shah@example.com"],
+  "team": ["tom.reid@example.com", "amina.okafor@example.com"],
+  "people": {
+    "priya.shah@example.com": "Priya Shah",
+    "tom.reid@example.com": {"name": "Tom Reid", "aliases": ["Tom"]},
+    "amina.okafor@example.com": {"name": "Amina Okafor", "aliases": ["Amina"]}
+  },
+  "disable": [],
+  "rules": [
+    {
+      "id": "official-notices",
+      "class": "ACTIONABLE",
+      "position": "before",
+      "reason": "letters from the records agency always need a look, even when sent as bulk mail",
+      "match": {"from": ["@agency.example.org"]}
+    }
+  ]
+}

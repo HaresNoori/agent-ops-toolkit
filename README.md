@@ -118,6 +118,22 @@ python -B -m pytest tests/machine_guard -q
 
 Read [docs/MACHINE_GUARD.md](docs/MACHINE_GUARD.md) before relying on it: it covers setup, limits and what is untested.
 
+## Triage an exported inbox (triage)
+
+`agentops/triage` reads a folder of `.eml` files, an `.mbox` file or a JSON file and writes a Markdown table that marks each message ACTIONABLE or NOISE, with the rule that decided it. For actionable messages it also gives an owner, the sentence that carries the request (quoted, not rewritten) and a deadline resolved against the message date, with the original phrase kept. A date such as `03/04` is flagged as ambiguous, not guessed.
+
+It is offline and rule-based: no model, no network, standard library only. It opens input read-only and never sends, moves, deletes or marks a message. Two runs on the same input give byte-identical output. Message text is treated as data, and output files are confined to the one folder you name.
+
+```sh
+python3 -B -m agentops.triage --input examples/triage/inbox --rules examples/triage/rules.json
+```
+
+```powershell
+python -B -m agentops.triage --input examples\triage\inbox --rules examples\triage\rules.json
+```
+
+The sample is a small accounting practice's inbox with invented people on example.com and example.org. [docs/TRIAGE.md](docs/TRIAGE.md) shows its real output, the rules file, the JSON input shape, and the exact rule order.
+
 ## What's in the box
 
 ```
@@ -149,10 +165,12 @@ agentops/
     channels.py        one sender per channel
     a2a.py             lead status exposed as Agent2Agent (A2A) task states
   machine_guard/       Windows only: RAM floor governor, heavy-job wrapper, runaway watchdog, pre-tool hook
+  triage/              offline inbox triage: .eml folder, .mbox or JSON in; rule-based ACTIONABLE/NOISE table out
 demo/run_demo.py       end-to-end mail walkthrough: happy path plus every refusal
-examples/              gateway demo, practice-desk worked example, toy upstream MCP server, LangGraph example, machine_guard configs
+examples/              gateway demo, practice-desk worked example, toy upstream MCP server, LangGraph example, machine_guard configs, triage sample inbox and rules
 THREAT_MODEL.md        threats, mitigations (code + test for each), residual risks
 docs/WORKED_EXAMPLE_SME.md  worked example for a small service business, with its limits
+docs/TRIAGE.md         inbox triage: sample run, rules file, JSON input
 docs/INTEGRATIONS.md   what it builds on (MCP, A2A), how it plugs into LangGraph/CrewAI, prior art and the gap
 tests/                 unit and integration tests (a few need optional LangGraph or the MCP SDK and skip without them)
   machine_guard/       pytest suite for machine_guard; the Windows-only tests skip elsewhere
@@ -239,7 +257,7 @@ python -m agentops.mail.auditor --sent mailbox/sent --policy policy/ --state st.
 ## Install and CI
 
 ```bash
-pip install .                      # standard library only; adds the agentops-gate, agentops-bridge and agentops-gateway commands
+pip install .                      # standard library only; adds the agentops-gate, agentops-bridge, agentops-gateway and agentops-triage commands
 pip install ".[machine_guard]"     # optional: psutil, for the RAM governor
 pip install ".[test]"              # optional: pytest
 ```
