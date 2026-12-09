@@ -64,7 +64,7 @@ class Packaging(unittest.TestCase):
             self.assertTrue(callable(getattr(importlib.import_module(mod), func)), name)
 
     def test_readme_sample_summary_lines_agree(self):
-        lines = [l for l in (ROOT / "README.md").read_text(encoding="utf-8").splitlines() if l.startswith("Summary: ")]
+        lines = [l for l in (ROOT / "docs" / "USAGE.md").read_text(encoding="utf-8").splitlines() if l.startswith("Summary: ")]
         self.assertGreaterEqual(len(lines), 2)
         self.assertEqual(len(set(lines)), 1, lines)
 
