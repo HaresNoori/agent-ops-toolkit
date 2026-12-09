@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-ops-toolkit"
+dynamic = ["version"]
+description = "Approval-gated, auditable guardrails for AI agents that send email and call tools. Standard library only, psutil optional."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Hares Noori" }]
+dependencies = []
+
+[project.optional-dependencies]
+# Only the Windows RAM governor (agentops.machine_guard.ram_governor) imports psutil.
+machine_guard = ["psutil>=5.9"]
+test = ["pytest"]
+langgraph = ["langgraph"]
+mcp = ["mcp"]
+
+[project.scripts]
+agentops-gate = "agentops.gate.cli:main"
+agentops-bridge = "agentops.bridge.server:main"
+agentops-gateway = "agentops.adapters.mcp_gateway:main"
+
+# The single source of the version is agentops/__init__.py.
+[tool.setuptools.dynamic]
+version = { attr = "agentops.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["agentops*"]
+
+[tool.setuptools.package-data]
+"agentops.mail" = ["template.html"]

@@ -9,3 +9,7 @@ mailbox/
 outreach/
 secret/
 *.key
+dist/
+build/
+*.egg-info/
+.tmp-demo/

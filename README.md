@@ -2,9 +2,33 @@
 
 **AI operations guardrails for mining and resources teams.** You can let AI agents run business development outreach and back-office operations without the duplicate emails, unsafe sends and agent collisions that usually come with it.
 
+## 60-second quickstart
+
+```bash
+git clone https://github.com/HaresNoori/agent-ops-toolkit
+cd agent-ops-toolkit
+python demo/run_demo.py
+```
+
+Run the three lines one after another (this works in a POSIX shell and in Windows PowerShell 5.1; a single line joined with `&&` does not work in PowerShell 5.1). On some Linux and macOS hosts the command is `python3`. Needs Python 3.10 or newer. Nothing to install, no network, no real mailbox: the demo writes only to a temporary folder. It walks a mail workflow through every step and prints each as `OK` or `REFUSED`, with the reason. It should end with this line (the lines above vary a little, for example which of two racing workers wins):
+
+```
+Summary: 23 checks, 0 unexpected; messages actually sent: 1; bridge journal rows: 17
+```
+
+"0 unexpected" means every refusal the demo expects happened and exactly one message went out. If you would rather have a virtual environment set up for you, run `./install.sh` (Linux, macOS) or `powershell -ExecutionPolicy Bypass -File .\install.ps1` (Windows) from the repository folder: it creates `.venv` there, installs the package, runs the same demo and prints next steps. pip is its only network use, and it needs no administrator rights.
+
+> **Limits, up front.** Read these before you judge it. The full list is in [THREAT_MODEL.md](THREAT_MODEL.md).
+>
+> - **The agent must run as a different OS user (or in a container)** from the gateway, the approver and the key. If it runs as the same user, it can read the approver key and the file-based controls can be bypassed (assumptions A1 and A2, risk R1). The demos run everything as one user in one process, so they show the logic, not the isolation.
+> - **Approver judgement is not checked.** The toolkit proves what was approved and that it ran once. It does not tell the approver whether approving it was wise: a look-alike domain or a persuasive message can still be approved (R2, R3).
+> - **Upstream behaviour is not checked.** A tool that keeps its description but changes what it does is not detected (R4).
+> - **One host, local filesystem.** No multi-host deployment or distributed locking (A4).
+> - **machine_guard is Windows-only** and reduces accidents on a shared PC. It is not a sandbox or a security boundary.
+
 Mining is a small industry with long memories. A junior's CFO who gets the same pitch twice from two of your agents, or an investor who asked not to be contacted and hears from you anyway, is a reputational cost you can't take back. This toolkit makes each of those failures fail closed by construction: the unsafe send is refused, not merely discouraged. That holds under a few deployment assumptions, which [THREAT_MODEL.md](THREAT_MODEL.md) states up front along with what it does not protect against.
 
-It is the generic, open-source form of a design I run in production with a multi-vendor agent team. The code is written fresh and has no dependencies beyond the Python standard library (one optional module, the RAM governor, uses `psutil`). It runs offline against a mock mailbox, or against a real one over IMAP/SMTP. All examples are fictional.
+It is the generic, open-source form of a design I run in production with a multi-vendor agent team. The code is written fresh. It uses the Python standard library only; `psutil` is optional and is imported by one module, the Windows RAM governor. It runs offline against a mock mailbox, or against a real one over IMAP/SMTP. All examples are fictional.
 
 *Author: Hares Noori. Contact: hares.noori777@gmail.com*
 
@@ -86,7 +110,7 @@ A resources team often runs its AI agents on one office PC, next to a geospatial
 - **Runaway watchdog** (`runaway_watchdog`): alerts on stuck-looking Python REPLs and very large growing logs; it stops nothing.
 - **Stdin-heredoc blocker** (`block_python_stdin`): a pre-tool hook that refuses `python -` heredocs, bulk Python kills and unwrapped heavy jobs.
 
-`psutil` is optional and only the RAM governor needs it (`pip install psutil`). The tests also need `pytest`:
+`psutil` is optional and only the RAM governor needs it (`pip install psutil`, or `pip install ".[machine_guard]"` from a checkout). The tests also need `pytest` (`pip install ".[test]"`):
 
 ```bash
 python -B -m pytest tests/machine_guard -q
@@ -126,16 +150,20 @@ agentops/
     a2a.py             lead status exposed as Agent2Agent (A2A) task states
   machine_guard/       Windows only: RAM floor governor, heavy-job wrapper, runaway watchdog, pre-tool hook
 demo/run_demo.py       end-to-end mail walkthrough: happy path plus every refusal
-examples/              gateway demo, toy upstream MCP server, LangGraph example, machine_guard configs
+examples/              gateway demo, practice-desk worked example, toy upstream MCP server, LangGraph example, machine_guard configs
 THREAT_MODEL.md        threats, mitigations (code + test for each), residual risks
+docs/WORKED_EXAMPLE_SME.md  worked example for a small service business, with its limits
 docs/INTEGRATIONS.md   what it builds on (MCP, A2A), how it plugs into LangGraph/CrewAI, prior art and the gap
-tests/                 142 unit and integration tests, plus 98 for machine_guard (4 need optional LangGraph or the MCP SDK and skip without them)
-  machine_guard/       separate pytest suite for machine_guard (not part of the unittest run)
+tests/                 unit and integration tests (a few need optional LangGraph or the MCP SDK and skip without them)
+  machine_guard/       pytest suite for machine_guard; the Windows-only tests skip elsewhere
+pyproject.toml         packaging; version is read from agentops/__init__.py
+install.sh, install.ps1  create .venv here, install, run the demo (pip is the only network use)
+.github/workflows/ci.yml   test matrix, Windows job and wheel check
 ```
 
 ## Run it
 
-Requires Python 3.10+. No dependencies. LangGraph, the MCP SDK and `psutil` (RAM governor only) are optional.
+Requires Python 3.10+. Standard library only; `psutil` is optional (RAM governor only), as are LangGraph and the MCP SDK.
 
 ```bash
 python demo/run_demo.py
@@ -144,6 +172,8 @@ python demo/run_demo.py
 ```bash
 python -m unittest discover -s tests -t .
 ```
+
+The machine_guard tests use pytest, so the whole suite in one go is `pip install ".[test]"` and then `python -m pytest tests -q`.
 
 The demo writes only to a temporary directory. It runs a finder, two racing workers and a system agent through the full flow, then prints each step as `OK` or `REFUSED`, with the reason:
 
@@ -163,7 +193,7 @@ The demo writes only to a temporary directory. It runs a finder, two racing work
 5. Drift and send-time dedup
   REFUSED draft edited in the client after approval
   REFUSED overlapping draft sent after lead A was contacted (send-time ledger check)
-Summary: 23 checks, 0 unexpected; messages actually sent: 1
+Summary: 23 checks, 0 unexpected; messages actually sent: 1; bridge journal rows: 17
 ```
 
 ### Use the bridge from an MCP client
@@ -206,6 +236,24 @@ python -m agentops.mail.guard --policy policy/ --ledger sent.jsonl --body body.t
 python -m agentops.mail.auditor --sent mailbox/sent --policy policy/ --state st.json --audit audit.jsonl --alerts alerts.jsonl
 ```
 
+## Install and CI
+
+```bash
+pip install .                      # standard library only; adds the agentops-gate, agentops-bridge and agentops-gateway commands
+pip install ".[machine_guard]"     # optional: psutil, for the RAM governor
+pip install ".[test]"              # optional: pytest
+```
+
+The version is written once, in `agentops/__init__.py`; `pyproject.toml` reads it from there.
+
+GitHub Actions (`.github/workflows/ci.yml`) is set up to run on every push to `main` and every pull request:
+
+- on Ubuntu, for Python 3.10, 3.11, 3.12, 3.13 and 3.14: the whole suite with pytest (including `tests/machine_guard`; its Windows-only tests are skipped on Linux), then `unittest` discovery, then both demos;
+- on Windows, for Python 3.14: the same, with `psutil` installed, so the Windows-only machine_guard tests run there;
+- a separate job that builds the wheel, installs it, and checks that the email template is inside it.
+
+Python 3.10 is the declared minimum; it is past its upstream end of life and is kept in the matrix so that the stated minimum is tested. What CI does not show: the Windows-only machine_guard tests use mocked process and API calls for the parts that would be destructive (see [docs/MACHINE_GUARD.md](docs/MACHINE_GUARD.md)), and nothing in CI runs against a real mailbox or a two-user deployment.
+
 ## How it fits with what already exists
 
 There are many open-source email MCP servers. Most send directly, some only write drafts, and a few gate sending behind a client dialog. Agent frameworks such as LangGraph and CrewAI give you a human-in-the-loop pause, but not what the pause should bind to. This toolkit is the missing safety layer:
@@ -216,6 +264,10 @@ There are many open-source email MCP servers. Most send directly, some only writ
 - claim-before-work coordination.
 
 It speaks MCP, can gate any existing MCP server through the gateway, plugs into LangGraph's interrupt/resume, can run on the official MCP Python SDK, and reports lead status as A2A task states. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the survey, credits and integration recipes.
+
+## Worked example for a small service business
+
+[docs/WORKED_EXAMPLE_SME.md](docs/WORKED_EXAMPLE_SME.md) walks through an AI agent on a small accounting practice's work queue: reads run freely, every change needs the practice manager's approval of the exact request, a retry cannot run twice, and one edited field voids the approval. It runs offline with `python examples/practice_desk_demo.py`. The document says plainly that the demo's gateway and approver share one key file in one process, what a real deployment must do differently, and what the example does not prove. It also gives the steps for pointing the gateway at your own MCP server; those steps are tested.
 
 ## Where it applies in mining and resources
 

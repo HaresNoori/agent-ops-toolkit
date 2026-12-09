@@ -13,7 +13,7 @@ Agents start processes freely. Put a few of them on one workstation next to a ge
 
 ## Requirements and install
 
-Windows 10 or 11 and Python 3.10+. There is nothing to package: run the commands below from the repository root, or put the repository on `PYTHONPATH` (a hook or a guarded job started from another folder needs this).
+Windows 10 or 11 and Python 3.10+. Run the commands below from the repository root, or put the repository on `PYTHONPATH` (a hook or a guarded job started from another folder needs this). `pip install .` also works and makes `agentops` importable from anywhere in that environment.
 
 `psutil` (5.9 or later) is an optional dependency, used only by the RAM governor:
 
