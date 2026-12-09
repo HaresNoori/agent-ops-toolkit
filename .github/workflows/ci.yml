@@ -1,0 +1,64 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        # 3.10 is the declared minimum (requires-python). It is past upstream end-of-life, kept so the claim stays tested.
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        extras: ["test"]
+        include:
+          # machine_guard is Windows tooling: its Windows-only tests run here, with psutil installed
+          - os: windows-latest
+            python-version: "3.14"
+            extras: "test,machine_guard"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      # One command per step: on the Windows job (PowerShell) a multi-line run reports only the last exit code.
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+      - name: Install the package and test tools
+        run: python -m pip install ".[${{ matrix.extras }}]"
+      - name: Whole suite, including tests/machine_guard (pytest)
+        run: python -B -m pytest tests -q
+      - name: Unit and integration tests (unittest)
+        run: python -B -m unittest discover -s tests -t .
+      - name: Mail demo runs end to end
+        run: python demo/run_demo.py
+      - name: Gateway demo runs end to end
+        run: python examples/gateway_demo.py
+
+  package:
+    name: wheel builds and installs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Upgrade pip and install build
+        run: python -m pip install --upgrade pip build
+      - name: Build the wheel
+        run: python -m build
+      - name: Install the wheel
+        run: python -m pip install dist/*.whl
+      - name: Check the email template shipped (run from outside the checkout)
+        working-directory: ${{ runner.temp }}
+        run: python -c "import agentops; from agentops.mail.builder import TEMPLATE_PATH; assert TEMPLATE_PATH.exists(), 'template.html missing from wheel'; print(agentops.__version__)"

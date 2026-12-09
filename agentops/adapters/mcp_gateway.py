@@ -39,10 +39,11 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .. import __version__
 from ..gate import ApprovalGate, GateError, action_digest, action_package
 
 PROTOCOL = "2025-06-18"
-SERVER_INFO = {"name": "agentops-mcp-gateway", "version": "0.2.0"}
+SERVER_INFO = {"name": "agentops-mcp-gateway", "version": __version__}
 GATE_TOOLS = ("gate_execute", "gate_status")
 
 

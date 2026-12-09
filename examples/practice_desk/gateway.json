@@ -1,0 +1,7 @@
+{
+  "name": "work-queue",
+  "command": ["python", "examples/ticket_server.py", "--log", "state/effects.log"],
+  "pass_through": ["list_tickets"],
+  "deny": ["purge_all"],
+  "timeout_seconds": 30
+}

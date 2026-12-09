@@ -43,6 +43,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import __version__
 from ..ledger import SentLedger, norm
 from ..mail import approval as A
 from ..mail.builder import Signature, build_html, html_to_text
@@ -54,7 +55,7 @@ from ..gate import ApprovalGate
 from .backend import MockMailBackend
 
 PROTOCOL = "2024-11-05"
-SERVER_INFO = {"name": "agentops-mail-bridge", "version": "0.1.0"}
+SERVER_INFO = {"name": "agentops-mail-bridge", "version": __version__}
 MODES = ("read_only", "drafts", "full")
 WRITE_TOOLS = {"mail_create_draft", "mail_send"}
 
